@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>부선 접근 시뮬레이터 — 급조류 해역</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    background: linear-gradient(170deg, #020a14 0%, #081828 45%, #0c2240 100%);
+    font-family: 'Inter', sans-serif;
+    color: #b8d0e0;
+    overflow-x: hidden;
+  }
+  .header { text-align: center; padding: 20px 16px 10px; }
+  .header h1 {
+    font-size: 24px; font-weight: 800;
+    background: linear-gradient(90deg, #4ac0ff, #3ee8a0);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .header p { font-size: 12px; color: #4a7a9a; margin-top: 4px; letter-spacing: 1px; text-transform: uppercase; }
+  .scenario-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 6px; max-width: 780px; margin: 10px auto 14px; padding: 0 12px;
+  }
+  .scenario-btn {
+    background: rgba(15,35,55,0.7); border: 1px solid #152535; border-radius: 8px;
+    padding: 10px 6px; color: #4a7a90; font-size: 11px; font-weight: 500;
+    cursor: pointer; transition: all 0.25s; text-align: center; line-height: 1.35;
+    font-family: 'Inter', sans-serif;
+  }
+  .scenario-btn:hover { border-color: #2a5a7a; color: #70b8d8; }
+  .scenario-btn.active {
+    background: linear-gradient(135deg, #12405a, #125a40);
+    border-color: #3aafda; color: #60e8c0; font-weight: 700;
+    box-shadow: 0 0 14px rgba(58,175,218,0.15);
+  }
+  .scenario-btn .num { font-size: 16px; font-weight: 800; display: block; margin-bottom: 3px; font-family: 'JetBrains Mono', monospace; }
+  .sim-container {
+    max-width: 780px; margin: 0 auto;
+    background: rgba(6,16,28,0.85); border-radius: 14px;
+    border: 1px solid #152a40; overflow: hidden;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+  }
+  .info-bar {
+    padding: 12px 18px;
+    background: linear-gradient(90deg, rgba(15,50,85,0.35), rgba(15,70,50,0.25));
+    border-bottom: 1px solid #152a40;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  .info-bar .title { font-size: 15px; font-weight: 700; color: #60c8e8; }
+  .info-bar .desc { font-size: 11px; color: #4a7a8a; margin-top: 3px; }
+  .tip-badge {
+    background: rgba(230,75,75,0.1); border: 1px solid rgba(230,75,75,0.25);
+    border-radius: 6px; padding: 5px 12px; font-size: 11px; color: #e88080;
+    font-weight: 600; max-width: 280px;
+  }
+  .canvas-wrap { position: relative; background: #040e18; }
+  #simCanvas { width: 100%; display: block; }
+  .speed-hud {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(6,14,24,0.92); border-radius: 10px;
+    border: 1px solid #1a3555; padding: 10px 16px; min-width: 95px;
+    backdrop-filter: blur(8px);
+  }
+  .speed-hud .label { font-size: 9px; color: #4a7a8a; letter-spacing: 2px; text-transform: uppercase; }
+  .speed-hud .value { font-size: 32px; font-weight: 800; font-family: 'JetBrains Mono', monospace; line-height: 1; transition: color 0.3s; }
+  .speed-hud .unit { font-size: 11px; color: #4a7a8a; }
+  .controls-panel { padding: 14px 18px; border-top: 1px solid #152a40; background: rgba(6,12,22,0.92); }
+  .playback-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .btn-play, .btn-reset {
+    border: none; border-radius: 50%; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s; font-family: 'Inter', sans-serif;
+  }
+  .btn-play {
+    width: 44px; height: 44px; font-size: 18px; color: #fff;
+    background: linear-gradient(135deg, #3aafda, #2890b8);
+    box-shadow: 0 0 18px rgba(58,175,218,0.25);
+  }
+  .btn-play.playing { background: linear-gradient(135deg, #e05050, #c03030); box-shadow: 0 0 18px rgba(224,80,80,0.25); }
+  .btn-reset { width: 38px; height: 38px; font-size: 16px; color: #6a9ab0; background: rgba(25,45,65,0.8); border: 1px solid #2a4a65; }
+  .btn-reset:hover { color: #90c8e0; border-color: #3a6a8a; }
+  .progress-track { flex: 1; height: 8px; background: #0a1520; border-radius: 4px; cursor: pointer; position: relative; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, #3aafda, #3ee8a0); border-radius: 4px; transition: width 0.05s linear; }
+  .phase-tick { position: absolute; top: -4px; width: 2px; height: 16px; background: #1a3a5a; border-radius: 1px; transition: background 0.3s; }
+  .phase-tick.passed { background: #3ee8a0; }
+  .time-label { font-size: 11px; color: #4a7a8a; font-family: 'JetBrains Mono', monospace; min-width: 72px; text-align: right; }
+  .dashboard { display: flex; justify-content: space-around; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .gauge { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .gauge .g-label { font-size: 10px; color: #6a8a9a; letter-spacing: 1.5px; text-transform: uppercase; }
+  .gauge-ring {
+    width: 58px; height: 58px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid #1a2a3a; box-shadow: 0 0 10px rgba(0,0,0,0.4);
+  }
+  .gauge-inner {
+    width: 42px; height: 42px; border-radius: 50%; background: #0a1420;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .gauge-inner span { font-size: 14px; font-weight: 800; font-family: 'JetBrains Mono', monospace; }
+  .gear-badge { font-size: 9px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+  .gear-ahead { color: #3ee8a0; background: rgba(62,232,160,0.12); }
+  .gear-astern { color: #e86060; background: rgba(232,96,96,0.12); }
+  .rpm-box { background: #0a1420; border-radius: 10px; border: 2px solid #1a2a3a; padding: 10px 18px; text-align: center; box-shadow: 0 0 10px rgba(0,0,0,0.4); }
+  .rpm-box span { font-size: 26px; font-weight: 800; color: #e8c840; font-family: 'JetBrains Mono', monospace; }
+  .helm-circle { width: 58px; height: 58px; border-radius: 50%; background: #0a1420; border: 2px solid #1a2a3a; box-shadow: 0 0 10px rgba(0,0,0,0.4); position: relative; display: flex; align-items: center; justify-content: center; }
+  .helm-needle { width: 2px; height: 22px; background: #e8c840; position: absolute; top: 6px; transform-origin: bottom center; border-radius: 1px; }
+  .helm-val { font-size: 12px; font-weight: 800; color: #e8c840; margin-top: 18px; font-family: 'JetBrains Mono', monospace; }
+  .phase-list { background: rgba(15,35,55,0.5); border-radius: 8px; border: 1px solid #152535; padding: 10px 14px; min-width: 140px; }
+  .phase-list .pl-label { font-size: 10px; color: #4a7a8a; letter-spacing: 1.5px; margin-bottom: 6px; text-transform: uppercase; }
+  .phase-item { font-size: 11px; padding: 3px 0; color: #2a4a5a; display: flex; align-items: center; gap: 6px; transition: color 0.3s; }
+  .phase-item.active { color: #3ee8a0; font-weight: 700; }
+  .phase-item.done { color: #1a5a3a; }
+  .phase-dot { width: 7px; height: 7px; border-radius: 50%; background: #101a25; flex-shrink: 0; transition: background 0.3s; }
+  .phase-item.active .phase-dot { background: #3ee8a0; box-shadow: 0 0 6px rgba(62,232,160,0.4); }
+  .phase-item.done .phase-dot { background: #1a5a3a; }
+  .footer { text-align: center; padding: 14px; font-size: 10px; color: #1a3040; }
+  @media (max-width: 600px) { .scenario-grid { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>부선 접근 시뮬레이터</h1>
+  <p>급조류 해역에서의 안전 접안 기법 &bull; 관성 및 타력</p>
+</div>
+<div class="scenario-grid" id="scenarioGrid"></div>
+<div class="sim-container">
+  <div class="info-bar">
+    <div>
+      <div class="title" id="scenarioTitle"></div>
+      <div class="desc" id="scenarioDesc"></div>
+    </div>
+    <div class="tip-badge" id="tipBadge" style="display:none;"></div>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="simCanvas" width="780" height="440"></canvas>
+    <div class="speed-hud">
+      <div class="label">속력</div>
+      <div class="value" id="speedVal">0.0</div>
+      <div class="unit">노트</div>
+    </div>
+  </div>
+  <div class="controls-panel">
+    <div class="playback-row">
+      <button class="btn-play" id="btnPlay" onclick="togglePlay()">&#9654;</button>
+      <button class="btn-reset" onclick="resetSim()">&#8634;</button>
+      <div class="progress-track" id="progressTrack" onclick="seekProgress(event)">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <span class="time-label" id="timeLabel">0.0s / 8s</span>
+    </div>
+    <div class="dashboard" style="display:none">
+      <div class="gauge" id="gaugePort"></div>
+      <div class="gauge" id="gaugeStbd"></div>
+      <div class="gauge" id="gaugeRpm"></div>
+      <div class="gauge" id="gaugeHelm"></div>
+      <div class="phase-list" id="phaseList"></div>
+    </div>
+  </div>
+</div>
+<div class="footer"> <p style="color: #FFD700; text-align: center; font-size: 11px;">&copy; 2026 G.Y.Lee . All rights reserved.</p>
+부선 접근 기법 안내 기반 &middot; 8가지 시나리오 &middot; 쌍축 기관 제어 시스템</div>
+
+<script>
+const scenarios = [
+  { id:1, title:"시나리오 1: 선미 접근 — 좌현 선수 방향 조류",
+    shortTitle:"선미 접근 (좌현 선수)",
+    description:"좌현 선수 방향에서 조류, 바람, 파도. 좌현 쪽에서 부선 선미로 접근.",
+    currentAngle:225,
+    phases:[
+      {label:"원거리",P:"AH 90",S:"AH 90",RPM:700,speed:10,x:0.08,y:0.74,angle:-30},
+      {label:"중거리", P:"AH 50",S:"AH 60",RPM:500,speed:5, x:0.30,y:0.64,angle:-10},
+      {label:"최종",     P:"AH 20",S:"AH 30",RPM:400,speed:1, x:0.44,y:0.596,angle:0}]},
+  { id:2, title:"시나리오 2: 선미 접근 — 우현 선수 방향 조류",
+    shortTitle:"선미 접근 (우현 선수)",
+    description:"우현 선수 방향에서 조류, 바람, 파도. 우현 쪽에서 부선 선미로 접근.",
+    currentAngle:135,
+    phases:[
+      {label:"원거리",P:"AH 90",S:"AH 90",RPM:700,speed:10,x:0.08,y:0.26,angle:30},
+      {label:"중거리", P:"AH 60",S:"AH 50",RPM:500,speed:5, x:0.30,y:0.36,angle:10},
+      {label:"최종",     P:"AH 30",S:"AH 20",RPM:400,speed:1, x:0.44,y:0.404,angle:0}]},
+  { id:3, title:"시나리오 3: 선수 접근 — 좌현 선수 방향 조류",
+    shortTitle:"선수 접근 (좌현 선수)",
+    description:"좌현 선수 방향에서 조류, 바람, 파도. 부선 선수 쪽에서 접근.",
+    currentAngle:225,
+    phases:[
+      {label:"원거리",P:"AH 90",S:"AH 90",RPM:700,speed:10,x:0.92,y:0.26,angle:155},
+      {label:"중거리", P:"AH 60",S:"AH 50",RPM:500,speed:5, x:0.76,y:0.36,angle:175},
+      {label:"최종",     P:"AH 40",S:"AS 35",RPM:500,speed:2, x:0.62,y:0.404,angle:180}]},
+  { id:4, title:"시나리오 4: 곡선 선미 접근 — 우현 방향 조류",
+    shortTitle:"곡선 선미 (우현)",
+    description:"우현 선수 방향 조류. 역조타를 이용한 곡선 선미 접근.",
+    currentAngle:135,
+    phases:[
+      {label:"원거리",P:"AH 90",S:"AH 90",RPM:700,speed:10,x:0.82,y:0.74,angle:205},
+      {label:"중거리", P:"AH 50",S:"AH 60",RPM:500,speed:5, x:0.55,y:0.64,angle:190},
+      {label:"최종",     P:"AS 35",S:"AH 40",RPM:500,speed:2, x:0.38,y:0.596,angle:180}]},
+  { id:5, title:"시나리오 5: 선수 접근 — 우현 방향 조류",
+    shortTitle:"선수 접근 (우현)",
+    description:"우현 선수 방향 조류. 부선 선수 쪽에서 접근.",
+    currentAngle:135,
+    phases:[
+      {label:"원거리",P:"AH 90",S:"AH 90",RPM:700,speed:10,x:0.92,y:0.74,angle:210},
+      {label:"중거리", P:"AH 60",S:"AH 60",RPM:500,speed:5, x:0.76,y:0.64,angle:192},
+      {label:"최종",     P:"AH 30",S:"AH 20",RPM:500,speed:1, x:0.62,y:0.596,angle:180}]},
+  { id:6, title:"시나리오 6: 전방 선수 접근 — 정면 조류",
+    shortTitle:"전방 선수 (정면)",
+    description:"정면 조류. 부선 선수 쪽에서 표준 전방 접근.",
+    currentAngle:180,
+    phases:[
+      {label:"원거리",P:"AH 90",S:"AH 90",RPM:700,speed:10,x:0.88,y:0.14,angle:120},
+      {label:"중거리", P:"AH 60",S:"AH 60",RPM:500,speed:5, x:0.74,y:0.28,angle:155},
+      {label:"최종",     P:"AS 40",S:"AH 30",RPM:500,speed:1, x:0.62,y:0.404,angle:180}]},
+  { id:7, title:"시나리오 7: 후진 접근 (좌현)",
+    shortTitle:"후진 (좌현)",
+    description:"정면 조류. 좌현 쪽에서 부선 선수로 후진 접근.",
+    currentAngle:180,
+    tip:"후진 시, 좌현과 우현 기관의 RPM 차이로 침로를 조정하세요!",
+    phases:[
+      {label:"후진 시작",P:"AS 60",S:"AS 60",RPM:600,speed:5,x:0.92,y:0.32,angle:5},
+      {label:"후진 감속", P:"AS 60",S:"AS 60",RPM:500,speed:3,x:0.78,y:0.36,angle:2},
+      {label:"최종",        P:"AS 30",S:"AS 20",RPM:400,speed:1,x:0.62,y:0.404,angle:0}]},
+  { id:8, title:"시나리오 8: 후진 접근 (우현)",
+    shortTitle:"후진 (우현)",
+    description:"정면 조류. 우현 쪽에서 부선 선수로 후진 접근.",
+    currentAngle:180,
+    tip:"후진 시, 좌현과 우현 기관의 RPM 차이로 침로를 조정하세요!",
+    phases:[
+      {label:"후진 시작",P:"AS 60",S:"AS 60",RPM:600,speed:5,x:0.92,y:0.68,angle:-5},
+      {label:"후진 감속", P:"AS 60",S:"AS 60",RPM:500,speed:3,x:0.78,y:0.64,angle:-2},
+      {label:"최종",        P:"AS 20",S:"AS 30",RPM:400,speed:1,x:0.62,y:0.596,angle:0}]}
+];
+
+let selected=0,playing=false,progress=0,animId=null,startTime=null;
+const DURATION=8000;
+const canvas=document.getElementById('simCanvas');
+const ctx=canvas.getContext('2d');
+
+// Wake trail history
+let wakeTrail = [];
+const MAX_TRAIL = 200;
+
+function lerp(a,b,t){return a+(b-a)*t;}
+function lerpAngle(a,b,t){let d=b-a;while(d>180)d-=360;while(d<-180)d+=360;return a+d*t;}
+function parseClutch(v){const n=parseInt(v.replace(/[A-Z\s]/g,''))||0;return{num:n,astern:v.startsWith('AS')};}
+
+function getInterpolated(){
+  const ph=scenarios[selected].phases,segLen=1/ph.length;
+  const segIdx=Math.min(Math.floor(progress/segLen),ph.length-1);
+  const segProg=Math.max(0,Math.min(1,(progress-segIdx*segLen)/segLen));
+  if(segIdx>=ph.length-1) return{...ph[ph.length-1],phaseIdx:ph.length-1};
+  const f=ph[segIdx],t=ph[segIdx+1];
+  return{x:lerp(f.x,t.x,segProg),y:lerp(f.y,t.y,segProg),angle:lerpAngle(f.angle,t.angle,segProg),
+    speed:lerp(f.speed,t.speed,segProg),RPM:segProg<0.5?f.RPM:t.RPM,
+    P:segProg<0.5?f.P:t.P,S:segProg<0.5?f.S:t.S,label:f.label,phaseIdx:segIdx};
+}
+
+/* ===== WATER ===== */
+function drawWater(w,h){
+  const g=ctx.createLinearGradient(0,0,0,h);
+  g.addColorStop(0,'#04101c');g.addColorStop(0.5,'#081e30');g.addColorStop(1,'#0a2440');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle='rgba(40,100,150,0.07)';ctx.lineWidth=1;
+  for(let i=0;i<22;i++){const y=15+i*(h/22);ctx.beginPath();ctx.moveTo(0,y);
+    for(let x=0;x<w;x+=4)ctx.lineTo(x,y+Math.sin(x*0.012+i*0.7+Date.now()*0.0006)*3.5);
+    ctx.stroke();}
+}
+
+/* ===== CURRENT ARROWS ===== */
+function drawCurrentArrows(w,h,angle){
+  ctx.save();ctx.globalAlpha=0.35;const rad=angle*Math.PI/180;
+  for(let i=0;i<4;i++){const cx=w-65,cy=70+i*80;
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(rad);
+    ctx.strokeStyle='#4aa0e8';ctx.lineWidth=2;ctx.setLineDash([5,4]);
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(45,0);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#4aa0e8';ctx.beginPath();ctx.moveTo(45,-5);ctx.lineTo(55,0);ctx.lineTo(45,5);ctx.fill();
+    ctx.restore();}
+  ctx.globalAlpha=0.6;ctx.fillStyle='#4aa0e8';ctx.font='bold 11px Inter,sans-serif';ctx.textAlign='center';
+  ctx.fillText('조류 및',w-50,52);ctx.fillText('바람 방향',w-50,65);ctx.restore();
+}
+
+/* ======================================================================
+   BARGE — Canvas Sketch Drawing
+   Long rectangle, pointed bow (right=FORE), flat stern (left=AFT)
+   Cargo hold grids, bollards, stern winch, bow anchor windlass
+   ====================================================================== */
+function drawBarge(cx,cy){
+  const L=280,B=56,hL=L/2,hB=B/2;
+  ctx.save();ctx.translate(cx,cy);
+
+  // Hull outline — flat rectangular (no pointed bow)
+  ctx.beginPath();
+  ctx.moveTo(-hL,-hB);
+  ctx.lineTo(hL,-hB);
+  ctx.lineTo(hL,hB);
+  ctx.lineTo(-hL,hB);
+  ctx.closePath();
+  ctx.fillStyle='rgba(120,125,130,0.6)';ctx.fill();
+  ctx.strokeStyle='#8a90a0';ctx.lineWidth=1.8;ctx.stroke();
+
+  // Cargo holds (4 sections)
+  const holdsStart=-hL+38,holdsEnd=hL-30;
+  const holdW=(holdsEnd-holdsStart-24)/4,holdH=B-28,holdGap=8;
+  ctx.strokeStyle='rgba(70,75,80,0.6)';ctx.lineWidth=1;
+  for(let i=0;i<4;i++){
+    const hx=holdsStart+i*(holdW+holdGap),hy=-holdH/2;
+    ctx.strokeRect(hx,hy,holdW,holdH);
+    for(let r=1;r<3;r++){ctx.beginPath();ctx.moveTo(hx,hy+r*holdH/3);ctx.lineTo(hx+holdW,hy+r*holdH/3);ctx.stroke();}
+    for(let c=1;c<2;c++){ctx.beginPath();ctx.moveTo(hx+c*holdW/2,hy);ctx.lineTo(hx+c*holdW/2,hy+holdH);ctx.stroke();}
+  }
+
+  // Stern equipment
+  ctx.strokeStyle='rgba(80,85,90,0.5)';ctx.lineWidth=1;
+  ctx.strokeRect(-hL+4,-hB+6,18,B-12);
+  ctx.beginPath();ctx.arc(-hL+13,-hB+14,3,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.arc(-hL+13,hB-14,3,0,Math.PI*2);ctx.stroke();
+
+  // Bow equipment area
+  ctx.strokeRect(hL-28,-hB+8,22,B-16);
+
+  // Bollards
+  ctx.fillStyle='rgba(90,95,100,0.6)';
+  for(let i=0;i<5;i++){
+    const bx=-hL+30+i*55;
+    ctx.beginPath();ctx.arc(bx,-hB+3,2,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(bx,hB-3,2,0,Math.PI*2);ctx.fill();
+  }
+
+  // Center line
+  ctx.setLineDash([6,4]);ctx.strokeStyle='rgba(60,65,70,0.3)';ctx.lineWidth=0.8;
+  ctx.beginPath();ctx.moveTo(-hL+5,0);ctx.lineTo(hL-5,0);ctx.stroke();ctx.setLineDash([]);
+
+  ctx.restore();
+
+  // FORE / AFT Labels
+  ctx.save();ctx.font='bold 13px JetBrains Mono,monospace';ctx.textAlign='center';
+  // FORE
+  ctx.fillStyle='#50c8ff';
+  const foreX=cx+hL+10;
+  ctx.fillText('선수',foreX+20,cy-hB-8);
+  ctx.strokeStyle='#50c8ff';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(foreX,cy);ctx.lineTo(foreX+16,cy);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(foreX+16,cy-4);ctx.lineTo(foreX+22,cy);ctx.lineTo(foreX+16,cy+4);ctx.fill();
+  // AFT
+  ctx.fillStyle='#e88050';
+  const aftX=cx-hL-10;
+  ctx.fillText('선미',aftX-18,cy-hB-8);
+  ctx.strokeStyle='#e88050';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(aftX,cy);ctx.lineTo(aftX-16,cy);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(aftX-16,cy-4);ctx.lineTo(aftX-22,cy);ctx.lineTo(aftX-16,cy+4);ctx.fill();
+  ctx.restore();
+
+  // Anchor chain from bow centerline
+  const acx=cx+hL, acy=cy;
+  ctx.strokeStyle='#7a8090';ctx.lineWidth=1.5;ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(acx,acy);ctx.lineTo(acx+35,acy-18);ctx.stroke();ctx.setLineDash([]);
+
+  // Anchor symbol
+  const ax=acx+38, ay=acy-20;
+  ctx.save();ctx.translate(ax,ay);
+  ctx.strokeStyle='#90a0b0';ctx.fillStyle='#90a0b0';ctx.lineWidth=1.5;
+  // Shank (vertical bar)
+  ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(0,6);ctx.stroke();
+  // Ring at top
+  ctx.beginPath();ctx.arc(0,-9,3,0,Math.PI*2);ctx.stroke();
+  // Stock (cross bar)
+  ctx.beginPath();ctx.moveTo(-5,-5);ctx.lineTo(5,-5);ctx.stroke();
+  // Crown (bottom curve + flukes)
+  ctx.beginPath();ctx.moveTo(-7,6);ctx.quadraticCurveTo(-7,3,0,6);ctx.quadraticCurveTo(7,3,7,6);ctx.stroke();
+  // Left fluke
+  ctx.beginPath();ctx.moveTo(-7,6);ctx.lineTo(-9,3);ctx.stroke();
+  // Right fluke
+  ctx.beginPath();ctx.moveTo(7,6);ctx.lineTo(9,3);ctx.stroke();
+  ctx.restore();
+}
+
+/* ======================================================================
+   TUGBOAT — Canvas Sketch Drawing
+   Wheelhouse forward, funnel, engine casing, aft towing deck, fenders
+   angle 0° = bow pointing RIGHT
+   ====================================================================== */
+function drawTugboat(px,py,angle){
+  ctx.save();
+  ctx.translate(px,py);
+  ctx.rotate(angle*Math.PI/180);
+
+  const L=64,B=22,hL=L/2,hB=B/2;
+
+  // Hull outline: flat stern (left), straight sides, rounded bow (right)
+  ctx.beginPath();
+  ctx.moveTo(-hL, -hB);                    // stern top-left
+  ctx.lineTo(hL - 14, -hB);               // straight top side to bow curve start
+  ctx.quadraticCurveTo(hL + 4, -hB, hL + 4, 0);   // rounded bow top
+  ctx.quadraticCurveTo(hL + 4, hB, hL - 14, hB);   // rounded bow bottom
+  ctx.lineTo(-hL, hB);                     // straight bottom side
+  ctx.closePath();                          // flat stern
+  ctx.fillStyle='rgba(230,160,80,0.75)';ctx.fill();
+  ctx.strokeStyle='#c08040';ctx.lineWidth=1.5;ctx.stroke();
+
+  // Inner deck line (slightly inset)
+  ctx.beginPath();
+  ctx.moveTo(-hL+3, -hB+3);
+  ctx.lineTo(hL-16, -hB+3);
+  ctx.quadraticCurveTo(hL, -hB+3, hL, 0);
+  ctx.quadraticCurveTo(hL, hB-3, hL-16, hB-3);
+  ctx.lineTo(-hL+3, hB-3);
+  ctx.closePath();
+  ctx.strokeStyle='rgba(200,140,60,0.4)';ctx.lineWidth=0.8;ctx.stroke();
+
+  // Wheelhouse (forward)
+  ctx.fillStyle='rgba(200,130,50,0.6)';ctx.strokeStyle='#d0a050';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(4,-7,16,14,2);ctx.fill();ctx.stroke();
+  // Windows
+  ctx.strokeStyle='rgba(255,220,160,0.5)';ctx.lineWidth=0.8;
+  for(let i=0;i<3;i++) ctx.strokeRect(6+i*4,-5,3,4);
+  // Mast
+  ctx.strokeStyle='#d0a050';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(12,-7);ctx.lineTo(12,-13);ctx.stroke();
+  ctx.beginPath();ctx.arc(12,-14,1.5,0,Math.PI*2);ctx.fillStyle='#f0c070';ctx.fill();
+
+  // Funnel
+  ctx.fillStyle='rgba(180,100,40,0.6)';ctx.strokeStyle='#c08050';ctx.lineWidth=1;
+  ctx.fillRect(-6,-6,6,5);ctx.strokeRect(-6,-6,6,5);
+  ctx.fillStyle='#b0a060';ctx.fillRect(-6,-4,6,1.5);
+
+  // Engine casing
+  ctx.fillStyle='rgba(200,140,60,0.5)';ctx.strokeStyle='rgba(180,120,50,0.5)';ctx.lineWidth=0.8;
+  ctx.fillRect(-16,-5,9,10);ctx.strokeRect(-16,-5,9,10);
+
+  // Aft towing bits
+  ctx.strokeStyle='rgba(180,120,50,0.4)';ctx.lineWidth=0.6;
+  ctx.beginPath();ctx.arc(-22,-3,2,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.arc(-22,3,2,0,Math.PI*2);ctx.stroke();
+  // Stern line
+  ctx.strokeStyle='rgba(180,120,50,0.5)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(-hL+1,-hB+4);ctx.lineTo(-hL+1,hB-4);ctx.stroke();
+
+  // Fenders
+  ctx.fillStyle='rgba(140,80,30,0.5)';
+  for(let i=0;i<3;i++){
+    const fx=-10+i*12;
+    ctx.beginPath();ctx.ellipse(fx,-hB+1,3,1.5,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.ellipse(fx,hB-1,3,1.5,0,0,Math.PI*2);ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/* ===== PROPELLER WASH (drawn in world space after tugboat) ===== */
+function drawPropWash(px, py, angle, cur) {
+  const rad = angle * Math.PI / 180;
+  const isAsternP = cur.P.startsWith('AS');
+  const isAsternS = cur.S.startsWith('AS');
+  const pNum = parseInt(cur.P.replace(/[A-Z\s]/g,'')) || 0;
+  const sNum = parseInt(cur.S.replace(/[A-Z\s]/g,'')) || 0;
+
+  // Propeller positions (port=left/below, stbd=right/above relative to heading)
+  const propOffsetY = 6; // distance from centerline to each prop
+  const propOffsetX = -32; // behind stern
+
+  const cosA = Math.cos(rad), sinA = Math.sin(rad);
+
+  // Port propeller position
+  const ppx = px + cosA * propOffsetX - sinA * propOffsetY;
+  const ppy = py + sinA * propOffsetX + cosA * propOffsetY;
+  // Stbd propeller position
+  const spx = px + cosA * propOffsetX + sinA * propOffsetY;
+  const spy = py + sinA * propOffsetX - cosA * propOffsetY;
+
+  const t = Date.now() * 0.003;
+
+  // Draw wash for port engine
+  if (pNum > 0) {
+    const washDir = isAsternP ? 0 : Math.PI; // thrust direction relative to heading
+    const washAngle = rad + washDir;
+    const intensity = pNum / 90;
+    drawSingleWash(ppx, ppy, washAngle, intensity, t, '#60c0f0');
+  }
+
+  // Draw wash for stbd engine
+  if (sNum > 0) {
+    const washDir = isAsternS ? 0 : Math.PI;
+    const washAngle = rad + washDir;
+    const intensity = sNum / 90;
+    drawSingleWash(spx, spy, washAngle, intensity, t + 1.5, '#60c0f0');
+  }
+}
+
+function drawSingleWash(ox, oy, angle, intensity, tOffset, color) {
+  ctx.save();
+  const cosW = Math.cos(angle), sinW = Math.sin(angle);
+  const count = Math.floor(10 + intensity * 18);
+  const maxLen = 14 + intensity * 40;
+
+  // Main thrust stream
+  for (let i = 0; i < count; i++) {
+    const dist = (i / count) * maxLen;
+    const spread = (i / count) * (4 + intensity * 10);
+    const lateral = (Math.sin(tOffset + i * 1.1) * spread);
+
+    const wx = ox + cosW * dist - sinW * lateral;
+    const wy = oy + sinW * dist + cosW * lateral;
+    const alpha = (1 - i / count) * 0.55 * intensity;
+    const r = 1.5 + (i / count) * 3;
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#40e0ff';
+    ctx.beginPath();
+    ctx.arc(wx, wy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Outer spray particles
+  for (let i = 0; i < count * 0.6; i++) {
+    const dist = (i / count) * maxLen * 1.2;
+    const spread = (i / count) * (6 + intensity * 14);
+    const lateral = (Math.cos(tOffset * 0.7 + i * 1.7) * spread);
+
+    const wx = ox + cosW * dist - sinW * lateral;
+    const wy = oy + sinW * dist + cosW * lateral;
+    const alpha = (1 - i / count) * 0.3 * intensity;
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#80f0ff';
+    ctx.beginPath();
+    ctx.arc(wx, wy, 1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bright core near propeller
+  ctx.globalAlpha = 0.5 * intensity;
+  ctx.fillStyle = '#a0ffff';
+  ctx.beginPath();
+  ctx.arc(ox + cosW * 3, oy + sinW * 3, 2 + intensity * 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/* ===== TUGBOAT INFO CARD (follows tug) ===== */
+function drawTugInfoCard(px, py, cur) {
+  const cardW = 120, cardH = 52, pad = 6, lineH = 12;
+  // Position card: if tug is above barge center, card goes above; below → card below
+  const aboveBarge = py < canvas.height * 0.50;
+  const cardX = px - cardW / 2;
+  const cardY = aboveBarge ? py - 50 - cardH : py + 30;
+
+  // Clamp to canvas bounds
+  const cx = Math.max(4, Math.min(canvas.width - cardW - 4, cardX));
+  const cy = Math.max(4, Math.min(canvas.height - cardH - 4, cardY));
+
+  // Background
+  ctx.save();
+  ctx.globalAlpha = 0.88;
+  ctx.fillStyle = '#060e18';
+  ctx.strokeStyle = '#6a4a2a';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(cx, cy, cardW, cardH, 5); ctx.fill(); ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Connector line from card to tug
+  ctx.strokeStyle = 'rgba(200,140,60,0.3)'; ctx.lineWidth = 1;
+  ctx.setLineDash([3,3]);
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(cx + cardW/2, aboveBarge ? cy + cardH : cy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Text content
+  const pColor = cur.P.startsWith('AS') ? '#e86060' : '#3ee8a0';
+  const sColor = cur.S.startsWith('AS') ? '#e86060' : '#3ee8a0';
+  const tx = cx + pad;
+  let ty = cy + pad + 9;
+
+  // Line 1: P / S clutch
+  ctx.font = 'bold 10px JetBrains Mono, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6a8a9a'; ctx.fillText('P:', tx, ty);
+  ctx.fillStyle = pColor; ctx.fillText(cur.P, tx + 14, ty);
+  ctx.fillStyle = '#6a8a9a'; ctx.fillText('S:', tx + 58, ty);
+  ctx.fillStyle = sColor; ctx.fillText(cur.S, tx + 70, ty);
+
+  // Line 2: Helm / RPM
+  ty += lineH + 2;
+  ctx.fillStyle = '#6a8a9a'; ctx.fillText('H:', tx, ty);
+  ctx.fillStyle = '#e8c840'; ctx.fillText('0°', tx + 14, ty);
+  ctx.fillStyle = '#6a8a9a'; ctx.fillText('RPM:', tx + 40, ty);
+  ctx.fillStyle = '#e8c840'; ctx.fillText('' + cur.RPM, tx + 68, ty);
+
+  // Line 3: Speed
+  ty += lineH + 2;
+  const spdColor = cur.speed > 5 ? '#e8a050' : cur.speed > 2 ? '#50c8e8' : '#3ee8a0';
+  ctx.fillStyle = '#6a8a9a'; ctx.fillText('속력:', tx, ty);
+  ctx.fillStyle = spdColor; ctx.fillText(cur.speed.toFixed(1) + ' kt', tx + 32, ty);
+
+  ctx.restore();
+}
+
+/* ===== PATH & MARKERS ===== */
+function drawPath(phases,w,h){
+  if(phases.length<2)return;
+  ctx.save();ctx.strokeStyle='#3aafda';ctx.lineWidth=1.5;ctx.globalAlpha=0.2;ctx.setLineDash([7,5]);
+  ctx.beginPath();ctx.moveTo(phases[0].x*w,phases[0].y*h);
+  for(let i=1;i<phases.length;i++)ctx.lineTo(phases[i].x*w,phases[i].y*h);
+  ctx.stroke();ctx.setLineDash([]);ctx.restore();
+}
+function drawPhaseMarkers(phases,w,h,ci){
+  phases.forEach((p,i)=>{
+    const px=p.x*w,py=p.y*h,a=i===ci;
+    ctx.beginPath();ctx.arc(px,py,a?10:6,0,Math.PI*2);
+    ctx.fillStyle=a?'rgba(58,175,218,0.25)':'rgba(58,175,218,0.08)';ctx.fill();
+    ctx.strokeStyle=a?'#3aafda':'#1a4a6a';ctx.lineWidth=1;ctx.stroke();
+    ctx.font='bold 10px Inter,sans-serif';ctx.fillStyle=a?'#70d8f0':'#3a6a8a';ctx.textAlign='center';
+    ctx.fillText(p.label,px,py-16);
+    ctx.font='9px JetBrains Mono,monospace';ctx.fillStyle='#3a6a8a';
+    ctx.fillText(p.speed+'kt / '+p.RPM+'rpm',px,py+26);
+  });
+}
+
+/* ===== MAIN DRAW ===== */
+function draw(){
+  const w=canvas.width,h=canvas.height,sc=scenarios[selected],cur=getInterpolated();
+  drawWater(w,h);
+  drawCurrentArrows(w,h,sc.currentAngle);
+
+  // Draw wake trail
+  if(wakeTrail.length > 1){
+    ctx.save();
+    for(let i=1;i<wakeTrail.length;i++){
+      const alpha = (i / wakeTrail.length) * 0.35;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#e8a040';
+      ctx.lineWidth = 1 + (i / wakeTrail.length) * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(wakeTrail[i-1].x, wakeTrail[i-1].y);
+      ctx.lineTo(wakeTrail[i].x, wakeTrail[i].y);
+      ctx.stroke();
+    }
+    // Trail dots at intervals
+    for(let i=0;i<wakeTrail.length;i+=6){
+      const alpha = (i / wakeTrail.length) * 0.2;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(232,160,64,0.4)';
+      ctx.beginPath();
+      ctx.arc(wakeTrail[i].x, wakeTrail[i].y, 1.5, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Record trail point
+  const tx=cur.x*w, ty=cur.y*h;
+  if(wakeTrail.length===0 || Math.hypot(tx-wakeTrail[wakeTrail.length-1].x, ty-wakeTrail[wakeTrail.length-1].y) > 2){
+    wakeTrail.push({x:tx, y:ty});
+    if(wakeTrail.length > MAX_TRAIL) wakeTrail.shift();
+  }
+
+  drawPath(sc.phases,w,h);
+  drawPhaseMarkers(sc.phases,w,h,cur.phaseIdx);
+  drawBarge(w*0.52,h*0.50);
+  drawTugboat(tx, ty, cur.angle);
+  drawPropWash(tx, ty, cur.angle, cur);
+  drawTugInfoCard(tx, ty, cur);
+
+  // Speed vector
+  if(cur.speed>0.5){
+    const isRev=cur.P&&cur.P.startsWith('AS')&&cur.S&&cur.S.startsWith('AS');
+    const vLen=cur.speed*(isRev?-2.5:3.5);const rad=cur.angle*Math.PI/180;
+    ctx.save();ctx.globalAlpha=0.3;ctx.strokeStyle='#3ee8a0';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(cur.x*w,cur.y*h);
+    ctx.lineTo(cur.x*w+Math.cos(rad)*vLen,cur.y*h+Math.sin(rad)*vLen);ctx.stroke();ctx.restore();
+  }
+
+  // Legend
+  ctx.save();ctx.fillStyle='rgba(6,14,24,0.88)';ctx.strokeStyle='#152a40';ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(10,h-52,150,44,6);ctx.fill();ctx.stroke();
+  ctx.fillStyle='rgba(230,160,80,0.8)';ctx.strokeStyle='#c08040';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(18,h-38);ctx.lineTo(28,h-38);ctx.quadraticCurveTo(32,h-34,28,h-30);ctx.lineTo(18,h-30);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#8ab0c0';ctx.font='10px Inter,sans-serif';ctx.textAlign='left';
+  ctx.fillText('예인선',34,h-31);
+  ctx.fillStyle='rgba(120,125,130,0.7)';ctx.strokeStyle='#8a90a0';ctx.lineWidth=1;
+  ctx.fillRect(18,h-24,14,6);ctx.strokeRect(18,h-24,14,6);
+  ctx.fillStyle='#8ab0c0';ctx.fillText('부선 (투묘)',34,h-17);
+  ctx.restore();
+}
+
+/* ===== UI ===== */
+function updateUI(){
+  const cur=getInterpolated(),sc=scenarios[selected];
+  const sEl=document.getElementById('speedVal');
+  sEl.textContent=cur.speed.toFixed(1);
+  sEl.style.color=cur.speed>5?'#e8a050':cur.speed>2?'#50c8e8':'#3ee8a0';
+  document.getElementById('progressFill').style.width=(progress*100)+'%';
+  document.getElementById('timeLabel').textContent=(progress*DURATION/1000).toFixed(1)+'s / '+(DURATION/1000).toFixed(0)+'s';
+  const track=document.getElementById('progressTrack');
+  track.querySelectorAll('.phase-tick').forEach(el=>el.remove());
+  sc.phases.forEach((_,i)=>{const tick=document.createElement('div');tick.className='phase-tick'+(cur.phaseIdx>=i?' passed':'');tick.style.left=(i/sc.phases.length*100)+'%';track.appendChild(tick);});
+  renderGauge('gaugePort','PORT',cur.P);renderGauge('gaugeStbd','STBD',cur.S);
+  renderRPM(cur.RPM);renderHelm(0);renderPhaseList(sc.phases,cur.phaseIdx);
+}
+function renderGauge(id,label,value){
+  const{num,astern}=parseClutch(value);const pct=(num/90)*100;const color=astern?'#e06060':'#3aafda';
+  document.getElementById(id).innerHTML=`<span class="g-label">${label}</span><div class="gauge-ring" style="background:conic-gradient(${color} ${pct}%,#0f1a28 ${pct}%)"><div class="gauge-inner"><span style="color:${color}">${num}</span></div></div><span class="gear-badge ${astern?'gear-astern':'gear-ahead'}">${astern?'후진':'전진'}</span>`;
+}
+function renderRPM(rpm){document.getElementById('gaugeRpm').innerHTML=`<span class="g-label">RPM</span><div class="rpm-box"><span>${rpm}</span></div>`;}
+function renderHelm(deg){document.getElementById('gaugeHelm').innerHTML=`<span class="g-label">HELM</span><div class="helm-circle"><div class="helm-needle" style="transform:rotate(${deg}deg)"></div><span class="helm-val">${deg}&deg;</span></div>`;}
+function renderPhaseList(phases,activeIdx){
+  let html='<div class="pl-label">단계</div>';
+  phases.forEach((p,i)=>{const cls=i===activeIdx?'active':i<activeIdx?'done':'';html+=`<div class="phase-item ${cls}"><span class="phase-dot"></span>${p.label}</div>`;});
+  document.getElementById('phaseList').innerHTML=html;
+}
+function buildScenarioGrid(){
+  const grid=document.getElementById('scenarioGrid');grid.innerHTML='';
+  const icons=['⚓','⚓','🚢','⚓','🚢','🚢','↩️','↩️'];
+  scenarios.forEach((sc,i)=>{
+    const btn=document.createElement('button');
+    btn.className='scenario-btn'+(i===selected?' active':'');
+    btn.innerHTML=`<span class="num">${icons[i]} ${sc.id}</span>${sc.shortTitle}`;
+    btn.onclick=()=>selectScenario(i);grid.appendChild(btn);
+  });
+}
+function selectScenario(idx){
+  selected=idx;resetSim();buildScenarioGrid();
+  const sc=scenarios[selected];
+  document.getElementById('scenarioTitle').textContent=sc.title;
+  document.getElementById('scenarioDesc').textContent=sc.description;
+  const tip=document.getElementById('tipBadge');
+  if(sc.tip){tip.style.display='block';tip.textContent='💡 '+sc.tip;}else{tip.style.display='none';}
+  draw();updateUI();
+}
+function togglePlay(){
+  if(playing){playing=false;cancelAnimationFrame(animId);}
+  else{if(progress>=0.999)progress=0;playing=true;startTime=Date.now()-progress*DURATION;animate();}
+  updatePlayButton();
+}
+function resetSim(){playing=false;if(animId)cancelAnimationFrame(animId);progress=0;startTime=null;wakeTrail=[];updatePlayButton();draw();updateUI();}
+function updatePlayButton(){const btn=document.getElementById('btnPlay');btn.textContent=playing?'⏸':'▶';btn.className='btn-play'+(playing?' playing':'');}
+function seekProgress(e){const rect=e.currentTarget.getBoundingClientRect();progress=Math.max(0,Math.min(0.999,(e.clientX-rect.left)/rect.width));if(playing)startTime=Date.now()-progress*DURATION;draw();updateUI();}
+function animate(){if(!playing)return;const elapsed=Date.now()-startTime;progress=Math.min(elapsed/DURATION,0.999);draw();updateUI();if(progress>=0.999){playing=false;updatePlayButton();return;}animId=requestAnimationFrame(animate);}
+function init(){buildScenarioGrid();selectScenario(0);}
+init();
+</script>
+</body>
+</html>
